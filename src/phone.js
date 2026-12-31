@@ -22,22 +22,18 @@ const Phone = (() => {
     const g = m.g, o = was?.g;
     if (g && (!o || o.k !== g.k || o.n !== g.n)) { mine = {}; taps = 0; word = {}; }
     if (g?.k === 'react' && g.st === 'go' && o?.st !== 'go') goAt = 0;
-    if (was && P()?.t >= 0 && was.players[me.id]?.t < 0) { delete mine.hat; navigator.vibrate?.([60, 60, 200]); }
+    if (was && P()?.t >= 0 && was.players[me.id]?.t < 0) { delete mine.hat; navigator.vibrate?.([60, 60, 200]); Juice.burst(innerWidth / 2, innerHeight * .4, [TEAMS[P().t].c, '#fff3c4'], 120, 700); Juice.shake(.45); Sound.play('spell'); }
     if (g && g.st !== o?.st && ['cmd', 'still', 'ask', 'go', 'write', 'vote', 'pick', 'boom'].includes(g.st)) navigator.vibrate?.(60);
     // Если вход потерялся по дороге, повторяем.
     if (!key && joined && !P()) send('join', { n: me.n, a: me.a });
     else if (!key && P() && !P().on && Date.now() - helloAt > 1500) { helloAt = Date.now(); send('hello'); }
     if (g?.st === 'hold' && g.pass !== o?.pass) { stir = 0; if (g.holder === me.id) navigator.vibrate?.([80, 40, 80]); }
-    if (g?.k === 'snitch' && g.st === 'go' && o?.st !== 'go') setTimeout(fly, 50);
+    if (g?.st === 'boom' && o?.st === 'hold') { const me2 = g.boom === me.id; Juice.burst(innerWidth / 2, innerHeight / 2, ['#8dff7a', '#ffd36b', '#ffffff'], me2 ? 160 : 24, me2 ? 900 : 300, { size: me2 ? 1.8 : 1 }); Juice.shake(me2 ? 1 : .25); if (me2) { Sound.play('boom'); navigator.vibrate?.([300, 80, 300]); } }
+    if (g?.k === 'quiz' || g?.opts) if (g.st === 'show' && o?.st === 'ask' && g.ok?.includes(me.id)) { Juice.burst(innerWidth / 2, innerHeight * .3, ['#ffd36b', '#fff', '#8dff7a'], 60, 520); Sound.play('spell'); }
     draw();
     if (g?.k === 'react' && g.st === 'go' && !goAt) requestAnimationFrame(() => { goAt = performance.now(); });
   }
 
-  // Снитч и бладжер прыгают по полю, пока идёт игра.
-  function fly() {
-    clearTimeout(flyT); const f = $('.field'); if (!f) return;
-    f.querySelectorAll('button').forEach(b => { b.style.left = 4 + rnd(72) + '%'; b.style.top = 4 + rnd(78) + '%'; }); flyT = setTimeout(fly, 850);
-  }
   const btn = (a, t, x = '', cls = '') => `<button data-a="${a}" data-x="${esc(x)}" class="${cls}">${t}</button>`;
   const color = p => S.teamsN && p.t >= 0 ? TEAMS[p.t].c : '#fff1d6';
   const score = t => { const m = S.order.filter(i => S.players[i].t === t); return Math.round((m.length ? m.reduce((s, i) => s + S.players[i].s, 0) / m.length : 0) + S.bonus[t]); };
@@ -55,7 +51,7 @@ const Phone = (() => {
         const o = g.out.find(o => o.id === me.id);
         if (o) return `<p class="lead">${g.k === 'potion' ? 'Бабах! Вы вылетели' : 'Вы вылетели'}</p><p>Следите, чтобы остальные не жульничали.</p>` + (!GAMES[g.k].auto && g.n - o.step <= 1 && mine.out ? btn('undo', 'Нажал случайно, вернуть') : '');
         if (!g.alive.includes(me.id)) return how + '<p>Эта игра уже идёт. Вы войдёте в следующую.</p>';
-        if (g.k === 'potion') { const h = S.players[g.holder]; return g.st === 'boom' ? '<p class="lead">Фух, не у вас!</p>' : g.paused ? '<p class="lead">Пауза</p>' : g.holder === me.id ? btn('stir', '<b>🧪</b><span id="stir">Мешай!</span>', g.pass, 'full brew') : `<p class="lead">Котёл у ${h ? 'игрока ' + esc(h.n) : 'кого-то'}</p><p>Приготовьтесь: он может прилететь к вам.</p>`; }
+        if (g.k === 'potion') { const h = S.players[g.holder]; return g.st === 'boom' ? '<p class="lead">Фух, не у вас!</p>' : g.paused ? '<p class="lead">Пауза</p>' : g.holder === me.id ? `<div class="brew"><canvas data-scene="brew" data-pass="${g.pass}" aria-label="Помешать котёл"></canvas><span id="stir">Мешай!</span></div>` : `<p class="lead">Котёл у ${h ? 'игрока ' + esc(h.n) : 'кого-то'}</p><p>Приготовьтесь: он может прилететь к вам.</p>`; }
         if (g.k === 'duel') return g.st === 'show' ? '<p class="lead">Вы устояли!</p>' : g.paused ? '<p class="lead">Пауза</p>' : 'ans' in mine ? `<p class="lead">${SPELLS[mine.ans].join(' ')}!</p><p>Ждём остальных.</p>` : `<p class="lead">Ваше заклинание?</p><div class="opts">${SPELLS.map((x, i) => btn('ans', `${x[0]} ${x[1]}<small>бьёт ${SPELLS[(i + 1) % 3][1]}</small>`, i, 'o' + i)).join('')}</div>`;
         return `<p class="lead">Вы в игре!</p>${btn('out', 'Я вылетел', '', 'outbtn')}<p>Ошиблись? Жмите честно.</p>`;
       }
@@ -77,7 +73,7 @@ const Phone = (() => {
         return btn('react', g.st === 'go' ? 'Жми!' : 'Жди зелёный', '', 'full ' + g.st);
       }
       if (g.k === 'tug') return g.st === 'go' ? btn('tap', '<span id="taps">Стучи!</span>', '', 'full go') : `<p class="lead">${g.st === 'ready' ? 'Приготовьтесь стучать' : 'Стоп! Ваших ударов: ' + taps}</p>`;
-      if (g.k === 'snitch') return g.st === 'go' ? '<div class="field"><button data-a="snitch" class="snitch" aria-label="Снитч"><i></i></button><button data-a="bludger" class="bludger" aria-label="Бладжер"></button><span id="taps">0</span></div>' : `<p class="lead">${g.st === 'ready' ? 'Приготовьтесь ловить' : 'Стоп! Поймано: ' + taps}</p>`;
+      if (g.k === 'snitch') return g.st === 'go' ? '<div class="field"><canvas data-scene="snitch" aria-label="Ловите снитч"></canvas><span id="taps">0</span></div>' : `<p class="lead">${g.st === 'ready' ? 'Приготовьтесь ловить' : 'Стоп! Поймано: ' + taps}</p>`;
       if (g.k === 'croc' || g.k === 'taboo') {
         const w = S.players[g.who], team = S.teamsN && w ? w.t === p.t : true;
         if (g.who !== me.id) return `<p class="lead">${w ? w.a + ' ' + esc(w.n) + (g.st === 'show' ? ' закончил ход' : (g.k === 'croc' ? ' показывает' : ' объясняет')) : ''}</p>${word.spy && word.w && g.st === 'go' ? `<p class="word">${esc(word.w)}</p>${bans()}<p>Услышали запретное слово или однокоренное? Кричите «Протего!», слово не засчитывается.</p>` : ''}<p>${word.spy && word.w ? '' : team ? 'Отгадывайте вслух!' : 'Сейчас играет другой факультет. Молчите и смейтесь.'}</p>`;
@@ -96,21 +92,21 @@ const Phone = (() => {
   }
   function draw() { if (key) return drawHost(); if (!joined || !$('#pm')) return; const p = S && P();
     put($('#ph'), p ? `<b>${p.a}</b><span>${esc(p.n)}</span><em>${p.s}</em>` : ''); $('.phone').style.setProperty('--c', p ? color(p) : '#fff1d6');
-    put($('#pn'), up ? '' : 'Связь пропала, переподключаемся…'); put($('#pm'), main()); }
+    put($('#pn'), up ? '' : 'Связь пропала, переподключаемся…'); put($('#pm'), main()); Juice.mount(act, () => Math.max(0, 7 - stir)); }
 
   function act(a, x) {
     const g = S?.g;
     if (a === 'out') { mine.out = 1; lastOut = Date.now(); send('out'); navigator.vibrate?.(200); }
     if (a === 'undo' && Date.now() - lastOut > 700) { delete mine.out; send('undo'); }
-    if (a === 'hat' && !mine.hat) { mine.hat = 1; thought = rnd(THINK.length); navigator.vibrate?.(40); send('hat'); draw(); setTimeout(() => { delete mine.hat; draw(); }, 5000); }
+    if (a === 'hat' && !mine.hat) { mine.hat = 1; thought = rnd(THINK.length); navigator.vibrate?.(40); Juice.burst(innerWidth / 2, innerHeight * .45, ['#c9a06a', '#ffd36b'], 40, 260); Juice.shake(.2); Sound.play('creak'); send('hat'); draw(); setTimeout(() => { delete mine.hat; draw(); }, 5000); }
     if (a === 'ans' && !('ans' in mine)) { mine.ans = +x; send('ans', { n: g.n, x: +x }); draw(); }
     if (a === 'vote' && !('ans' in mine)) { mine.ans = x; send('ans', { n: g.n, x }); draw(); }
     if (a === 'react' && !('react' in mine)) { mine.react = g.st === 'go' && goAt ? performance.now() - goAt : g.st === 'go' ? 80 : null; send('react', { n: g.n, x: mine.react }); draw(); }
     if (a === 'tap') { taps++; const e = $('#taps'); if (e) e.textContent = taps; }
     if (a === 'text') { const v = $('#joke').value.replace(/\s+/g, ' ').trim(); if (!v) return toast('Напишите хоть что-нибудь'); mine.text = v; send('text', { n: g.n, x: v }); draw(); }
     if (a === 'stir' && g?.holder === me.id) { stir++; const e = $('#stir'); if (e) e.textContent = stir < 7 ? 'Ещё ' + (7 - stir) : 'Летит!'; if (stir === 7) send('pass'); }
-    if (a === 'snitch' && Date.now() > stun) { taps++; $('#taps').textContent = taps; fly(); }
-    if (a === 'bludger') { stun = Date.now() + 1500; navigator.vibrate?.(300); const f = $('.field'); f.classList.add('stun'); setTimeout(() => f.classList.remove('stun'), 1500); }
+    if (a === 'snitch' && Date.now() > stun) { taps++; $('#taps').textContent = taps; }
+    if (a === 'bludger') { stun = Date.now() + 1500; }
     if (a === 'cgo' || a === 'cok' || a === 'cskip') send(a);
   }
 
@@ -140,11 +136,11 @@ const Phone = (() => {
   function enter() {
     joined = true; store.set('me', me); store.set('room', code); shell('');
     if (!connect({ topic: topic(code, 'a'), payload: JSON.stringify({ t: 'bye', id: me.id }), qos: 1 })) return;
-    live(); setInterval(() => { if (taps && ['tug', 'snitch'].includes(S?.g?.k) && up) send('tap', { x: taps }, 0); }, 300);
+    live(); addEventListener('pointerdown', Sound.init); setInterval(() => { if (taps && ['tug', 'snitch'].includes(S?.g?.k) && up) send('tap', { x: taps }, 0); }, 300);
     // Скорость важна только здесь, остальное срабатывает по обычному нажатию.
-    const fast = e => { const b = e.target.closest('[data-a=tap],[data-a=react],[data-a=stir],[data-a=snitch],[data-a=bludger]'); if (b) act(b.dataset.a); };
+    const fast = e => { const b = e.target.closest('[data-a=tap],[data-a=react]'); if (b) { act(b.dataset.a); Juice.burst(e.clientX, e.clientY, [S.players[me.id]?.t >= 0 && S.teamsN ? TEAMS[S.players[me.id].t].c : '#ffd36b', '#fff'], 9, 300); Juice.shake(b.dataset.a === 'tap' ? .07 : .3); Sound.play('pop'); } };
     document.addEventListener('pointerdown', fast);
-    document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !['tap', 'react', 'stir', 'snitch', 'bludger'].includes(b.dataset.a)) act(b.dataset.a, b.dataset.x); });
+    document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !['tap', 'react'].includes(b.dataset.a)) act(b.dataset.a, b.dataset.x); });
     draw();
   }
   return {

@@ -16,8 +16,7 @@
       /^\d{6}$/.test(v) ? location.hash = v : toast('В коде 6 цифр');
     };
   };
-  // Снег рисуем один раз, поверх страницы он не мешает нажатиям.
-  document.getElementById('snow').innerHTML = Array.from({ length: 26 }, () => `<i style="left:${rnd(100)}%;--s:${3 + rnd(5)}px;animation-duration:${9 + rnd(12)}s;animation-delay:-${rnd(20)}s"></i>`).join('');
+  Juice.start();
   addEventListener('hashchange', () => location.reload());
   // Если на сайте есть версия новее, открываем сразу её, минуя сохранённую копию.
   fetch('version.json?' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(v => {

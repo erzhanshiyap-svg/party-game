@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f1a33">
+<title>Новый год в Хогвартсе</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;600;800&family=Yeseva+One&display=swap">
+<link rel="stylesheet" href="style.css">
+<!-- three.js нужен только общему экрану и загружается, когда создают игру -->
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="castle" aria-hidden="true"></div><canvas id="sky" aria-hidden="true"></canvas><canvas id="world" aria-hidden="true"></canvas>
+<div id="app"><p class="wait">Загружаем игру…</p></div>
+<canvas id="fx" aria-hidden="true"></canvas>
+<div id="toast" role="status"></div>
+<script src="vendor/mqtt.min.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="content.js"></script>
+<script src="sound.js"></script>
+<script src="juice.js"></script>
+<script src="world.js"></script>
+<script src="net.js"></script>
+<script src="screen.js"></script>
+<script src="phone.js"></script>
+<script src="main.js"></script>
+</body>
+</html>

@@ -70,8 +70,6 @@ dl{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center;ma
 /* Замок, снег и новые игры */
 #app{position:relative;z-index:1}
 #castle{position:fixed;inset:auto 0 0;height:46vh;background:url("castle.svg") bottom center/auto 100% repeat-x;opacity:.55;pointer-events:none}
-#snow{position:fixed;inset:0;overflow:hidden;pointer-events:none}#snow i{position:absolute;top:-10px;width:var(--s);height:var(--s);border-radius:50%;background:#fff;opacity:.5;animation:fall linear infinite}@keyframes fall{to{transform:translate(40px,105vh)}}
-@media(prefers-reduced-motion:reduce){#snow{display:none}}
 #ctl .games button{display:flex;align-items:center;justify-content:center;gap:8px;padding:8px 6px;color:#2a1a00}.games b{font-size:22px}#ctl .go,.big{color:#2a1a00}
 #board{border-top:4px solid var(--orange)}
 .verdict{background:#237a4b}.note{font-size:clamp(18px,1.8vw,28px);color:#f7cf7a}.boom{color:#8dff7a}
@@ -80,10 +78,6 @@ textarea{font:600 20px "Golos Text",sans-serif;background:var(--cream);color:var
 .bans{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.bans span{width:100%}.bans b{background:var(--red);border-radius:10px;padding:8px 14px;font-size:20px}
 body:has(.screen) #castle{bottom:62px}.phone .opts button{gap:10px}
 .opts small{font-weight:600;font-size:14px;opacity:.8}
-.full.brew{background:#3f8f3a;color:#fff}.full.brew b{display:block;font-size:90px}.full.brew:active{background:#5bb354}
-.field{position:relative;flex:1;min-height:62vh;background:#1d2c55;border-radius:28px;overflow:hidden;touch-action:none}.field.stun{background:#5a1820}.field button{position:absolute;padding:0;transition:left .18s,top .18s}
-.snitch{width:76px;height:76px;border-radius:50%;background:none}.snitch i{position:absolute;inset:16px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff3b8,#f2b63c 60%,#a8700f)}.snitch::before,.snitch::after{content:"";position:absolute;top:22px;width:38px;height:18px;background:#fdeecb;border-radius:100% 0 100% 0}.snitch::before{left:-14px;transform:rotate(12deg)}.snitch::after{right:-14px;transform:scaleX(-1) rotate(12deg)}
-.bludger{width:66px;height:66px;min-height:0;border-radius:50%;background:radial-gradient(circle at 35% 30%,#6b6b78,#15151c 65%)}#taps{pointer-events:none}.field #taps{position:absolute;left:16px;bottom:10px;font:400 40px var(--title)}
 
 /* Распределяющая шляпа */
 .hatbox{display:block;background:none;padding:0;width:min(300px,76vw);margin:auto;border-radius:32px}.hat{display:block;width:100%;height:auto;filter:drop-shadow(0 18px 30px #0008)}.hat .brim{fill:#4a2f1d}.hat .cone{fill:#6b452a}.hat .band{fill:#3a2415}.hat .fold{fill:none;stroke:#2a180d;stroke-width:6;stroke-linecap:round}
@@ -92,3 +86,18 @@ button.hatbox{animation:sway 2.6s ease-in-out infinite}button.hatbox:active{tran
 .sorting{display:grid;grid-template-columns:minmax(200px,34vh) 1fr;gap:40px;align-items:center}.sorting h1{font-size:clamp(40px,5.4vw,92px)!important}.said{font-size:clamp(20px,2vw,32px);margin:10px 0 22px}.sorting h3,.wait-hat h3{margin:0 0 10px}.sorting button{margin-top:14px}.wait-hat{margin-bottom:22px}
 .c{text-align:center}.house{background:var(--c);color:#14211e;border-radius:24px;padding:22px;display:grid;gap:4px;animation:pop .5s}.house b{font:400 38px var(--title)}@keyframes pop{from{transform:scale(.8);opacity:0}}
 @media(prefers-reduced-motion:reduce){.hatbox,.house{animation:none!important}}@media(max-width:820px){.sorting{grid-template-columns:1fr}}
+
+/* Слои графики */
+#sky,#world,#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}#fx{z-index:3}#world{opacity:0;transition:opacity 1.4s}.gl #world{opacity:1}.gl #castle{display:none}
+#app{will-change:transform}
+.field,.brew{position:relative;flex:1;min-height:62vh;border-radius:28px;overflow:hidden;box-shadow:0 18px 50px #0009,inset 0 0 0 1px #ffffff22}.field canvas,.brew canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#taps{pointer-events:none}.field #taps{position:absolute;left:18px;top:10px;font:400 44px var(--title);text-shadow:0 2px 12px #000}
+.brew #stir{position:absolute;inset:20px 0 auto;text-align:center;font:400 40px var(--title);text-shadow:0 2px 16px #000;pointer-events:none}
+/* Поверх 3D-зала текст держится на мягкой тени, а панели прозрачнее */
+.gl .hatbox.flat svg{visibility:hidden}.gl #board{background:#070d1fd9}.gl #ctl{background:#070d1fe6}
+.gl .screen{background:linear-gradient(90deg,#070d1fb8,#070d1f66 50%,transparent 75%)}.gl .screen[data-st^=lobby]{background:linear-gradient(90deg,#070d1f88,transparent 60%)}.gl .screen[data-st^=sort]{background:linear-gradient(90deg,transparent 18%,#070d1f88 30%,transparent 70%)}
+.gl #stage :is(h1,h2,h3,p):not(.jokes p):not(.verdict){text-shadow:0 2px 14px #050a18,0 0 3px #050a18}
+.gl .tbl{background:#070d1fcc;border-radius:16px;padding:8px}.gl .cols section{background:#070d1f99;border-radius:0 0 16px 16px;padding:12px 14px 16px}
+.screen .chip,.opts>*,.teams li,button{box-shadow:0 4px 14px #0006}
+.opts>*{background-image:linear-gradient(#ffffff2e,#0000 45%,#0000001f)}
+button.hatbox{box-shadow:none}.hat .cone{fill:url(#hatA)}.hat .brim{fill:url(#hatB)}

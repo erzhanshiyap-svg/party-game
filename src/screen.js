@@ -20,7 +20,7 @@ const Screen = (() => {
   const stop = () => { timers.forEach(clearTimeout); timers = []; until = 0; music(false); speechSynthesis?.cancel(); };
   const clock = ms => { total = ms / SPEED; until = Date.now() + total; };
   let ac, mus;
-  const audio = () => { try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch {} };
+  const audio = () => { ac = Sound.init(); Sound.ambient(); };
   function note(f, t, d, type = 'triangle', v = .18, slide) {
     if (!ac || muted) return; const o = ac.createOscillator(), g = ac.createGain();
     o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + d);
@@ -29,7 +29,7 @@ const Screen = (() => {
   }
   const sfx = {
     good: () => ac && [523, 659, 784].forEach((f, i) => note(f, ac.currentTime + i * .09, .25)),
-    bad: () => ac && note(220, ac.currentTime, .4, 'sawtooth', .1, 90),
+    bad: () => ac && !S.g?.boom && note(220, ac.currentTime, .4, 'sawtooth', .1, 90),
     tick: () => ac && note(880, ac.currentTime, .08, 'triangle', .1),
     win: () => ac && [523, 523, 659, 784, 659, 784, 1046].forEach((f, i) => note(f, ac.currentTime + i * .13, .3)),
   };
@@ -351,7 +351,7 @@ const Screen = (() => {
     else if (c === 'bot') addBot();
     else if (c === 'nobot') { if (S.phase !== 'play') { const b = botIds(); b.forEach(id => delete S.players[id]); S.order = ids(); change(); } }
     else if (c === 'live') { S.live = !S.live; change(); }
-    else if (c === 'mute') { muted = !muted; if (muted) { speechSynthesis?.cancel(); } if (S.g?.st === 'music' && !S.g.paused) music(!muted); change(); }
+    else if (c === 'mute') { muted = !muted; Sound.mute(muted); if (muted) { speechSynthesis?.cancel(); } if (S.g?.st === 'music' && !S.g.paused) music(!muted); change(); }
     else if (c === 'flip') { S.g?.alive?.includes(x) ? knock(x) : revive(x); }
     else if (c === 'kick') { if (S.phase !== 'play' && P(x)) { delete S.players[x]; S.order = ids(); change(); } }
     else if (c === 'qr' || c === 'host') { dialog = dialog === c ? '' : c; render(); }
@@ -398,7 +398,7 @@ const Screen = (() => {
   }
   function sorting() {
     const wait = ids().filter(id => P(id).t < 0), last = P(S.said) && P(S.said).t >= 0 ? S.said : null, busy = wait.some(id => P(id).h === 1);
-    return `<div class="sorting"><div class="hatbox ${busy ? 'busy' : ''}">${HAT}</div><div><h1>${busy ? 'Хм-м, посмотрим…' : last ? `<span style="color:${color(last)}">${TEAMS[P(last).t].n}!</span>` : 'Нажмите на шляпу'}</h1><p class="said">${busy ? 'Шляпа думает' : last ? P(last).a + ' ' + esc(P(last).n) : 'Она на ваших телефонах. Факультет выберет сама'}</p>
+    return `<div class="sorting"><div class="hatbox flat ${busy ? 'busy' : ''}">${HAT}</div><div><h1>${busy ? 'Хм-м, посмотрим…' : last ? `<span style="color:${color(last)}">${TEAMS[P(last).t].n}!</span>` : 'Нажмите на шляпу'}</h1><p class="said">${busy ? 'Шляпа думает' : last ? P(last).a + ' ' + esc(P(last).n) : 'Она на ваших телефонах. Факультет выберет сама'}</p>
       ${wait.length ? `<h3>Ждут решения: ${wait.length}</h3>${chips(wait)}${btn('rest', 'Распределить остальных')}` : ids().length ? '<h3>Все распределены. Выбирайте первую игру!</h3>' : '<h3>Сначала пусть гости войдут по QR</h3>'}</div></div>${houses()}`;
   }
   const houses = () => `<div class="cols">${[...Array(S.teamsN).keys()].map(t => `<section style="--c:${TEAMS[t].c}"><h3>${TEAMS[t].n}</h3>${chips(members(t))}</section>`).join('')}</div>`;
@@ -442,8 +442,9 @@ const Screen = (() => {
     put($('#stage'), S.phase === 'play' ? play() : S.phase === 'result' ? result() : S.phase === 'final' ? final() : S.phase === 'sort' ? sorting() : lobby());
     put($('#board'), board()); put($('#ctl'), controls());
     put($('#dlg'), dialog ? `<div class="dlg" data-c="${dialog}"><div><h2>${dialog === 'host' ? 'Пульт ведущего' : 'Вход для гостей'}</h2><div class="qr">${qr(dialog === 'host' ? hostUrl() : joinUrl())}</div><p>${dialog === 'host' ? 'Отсканируйте телефоном ведущего. Гостям этот код не показывайте: с него управляют игрой.' : 'Код комнаты ' + S.code}</p><button data-c="${dialog}">Закрыть</button></div></div>` : '');
-    tick();
+    World.sync(S, tugRows3d); tick();
   }
+  const tugRows3d = g => S.teamsN ? tugRows(g).map(r => ({ v: r.v, c: TEAMS[r.t].c })) : tugRows(g).map(r => ({ v: r.v, c: '#ffd98a' }));
   const tick = () => { const i = $('#stage [data-bar] i'); if (i) i.style.width = (until ? Math.max(0, (until - Date.now()) / total * 100) : 0) + '%'; };
 
   /* ---------- запуск ---------- */
@@ -455,6 +456,7 @@ const Screen = (() => {
     document.addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b && !(b.classList.contains('dlg') && e.target !== b)) command(b.dataset.c, b.dataset.x); });
     addEventListener('beforeunload', e => { if (S.phase === 'play') e.preventDefault(); });
     stayAwake(); speechSynthesis?.getVoices(); render();
+    if (QS.get('gfx') !== '0') World.start(document.getElementById('world'), Sound.play).then(() => World.sync(S, tugRows3d)).catch(e => console.warn('3D недоступно, играем без него:', e.message));
   }
   return {
     async create() {
