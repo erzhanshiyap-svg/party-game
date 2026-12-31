@@ -102,6 +102,7 @@ const Phone = (() => {
     } else h = `<p class="lead">Выберите игру</p><div class="people">${Object.entries(GAMES).map(([k, x]) => b('start', `<b>${x.i}</b>${x.n}`, k)).join('')}</div>
       <h2>Команды</h2><div class="row">${[0, 2, 3, 4].map(n => b('teams', n || 'Нет', n, S.teamsN === n ? 'on' : '')).join('')}${S.teamsN ? b('mix', 'Перемешать') : ''}</div>
       <div class="row">${b('lobby', 'Показать QR')}${b('final', 'Подвести итоги')}</div>
+      <div class="row">${b('bot', 'Добавить бота')}${S.order.some(i => S.players[i].bot) ? b('nobot', 'Убрать ботов') : ''}</div>
       <h2>Игроки: ${S.order.length}</h2><ul>${S.order.map(i => `<li>${person(i, b('kick', 'Убрать', i))}</li>`).join('')}</ul>`;
     put($('#pm'), h + `<div class="row">${b('live', S.live ? 'Задания читаю я' : 'Задания читает приложение')}${b('mute', S.muted ? 'Включить звук' : 'Выключить звук')}</div>`);
   }

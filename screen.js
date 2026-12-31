@@ -64,7 +64,7 @@ const Screen = (() => {
       left: until ? Math.max(0, until - Date.now()) : 0, total };
   }
   function change() {
-    render();
+    bots(); render();
     if (!pubT) pubT = setTimeout(() => { pubT = 0; net?.send(topic(S.code, 's'), pub()); store.set('screen', { at: Date.now(), S: { ...S, g: null, phase: S.phase === 'play' ? 'lobby' : S.phase } }); }, 100);
   }
   const whisper = (id, m) => net?.send(topic(S.code, 'p/' + id), m);
@@ -80,7 +80,7 @@ const Screen = (() => {
 
   /* ---------- ход игры ---------- */
   function begin(k) {
-    if (ids().length < 2) return toast('Нужно хотя бы два игрока');
+    if (ids().length < 2) return toast('Нужно хотя бы два игрока. Можно добавить бота');
     if (S.phase === 'play') return;
     stop(); for (const x in gain) delete gain[x];
     S.phase = 'play'; S.last = null; dialog = '';
@@ -189,6 +189,31 @@ const Screen = (() => {
     sfx.good(); clock(7000); later(7000, who); change();
   }
 
+  /* ---------- тестовые игроки ---------- */
+  const BOTS = ['Бот Вася', 'Бот Маша', 'Бот Петя'];
+  const botIds = () => ids().filter(id => P(id).bot);
+  function addBot() {
+    const n = BOTS.find(n => !botIds().some(id => P(id).n === n)); if (!n || S.phase === 'play') return;
+    const id = uid(); onMsg({ t: 'join', id, n }); if (P(id)) { P(id).a = '🤖'; P(id).bot = 1; change(); }
+  }
+  // На каждом новом шаге игры бот решает, что сделать, и отвечает так же, как телефон.
+  let botStep = '';
+  function bots() {
+    const g = S.g, key = g ? [g.k, g.n, g.st, !!g.paused].join() : ''; if (key === botStep) return; botStep = key;
+    if (!g || g.paused) return;
+    const act = (ms, m) => setTimeout(() => { if (S.g === g && botStep === key) onMsg(m()); }, ms / SPEED);
+    botIds().forEach(id => {
+      const soon = 1500 + rnd(3500);
+      if (['check', 'still'].includes(g.st) && g.n > 1 && Math.random() < .25) act(soon * .6, () => ({ t: 'out', id }));
+      if (g.st === 'ask' && g.k === 'quiz') act(soon, () => ({ t: 'ans', id, n: g.n, x: Math.random() < .5 ? g._r : rnd(4) }));
+      if (g.st === 'ask' && g.k === 'who') act(soon, () => ({ t: 'ans', id, n: g.n, x: ids()[rnd(ids().length)] }));
+      if (g.st === 'go' && g.k === 'react') { const ms = 300 + rnd(500); act(ms * SPEED, () => ({ t: 'react', id, n: g.n, x: ms })); }
+      if (g.st === 'go' && g.k === 'tug') for (let i = 1; i <= 23; i++) act(i * 500, () => ({ t: 'tap', id, x: i * 3 }));
+      if (g.k === 'croc' && g.who === id && g.st === 'ready') act(2500, () => ({ t: 'cgo', id }));
+      if (g.k === 'croc' && g.who === id && g.st === 'go') for (let i = 1; i <= 5; i++) act(i * 9000, () => ({ t: 'cok', id }));
+    });
+  }
+
   // Кнопка «Дальше» ведущего: переходит к следующему шагу в любой игре.
   function next() {
     const g = S.g; if (!g) return; if (g.paused) return pause();
@@ -248,6 +273,8 @@ const Screen = (() => {
     else if (c === 'final') { if (S.phase !== 'play') { stop(); S.phase = 'final'; sfx.win(); change(); } }
     else if (c === 'teams') { if (S.phase !== 'play' && [0, 2, 3, 4].includes(+x)) { setTeams(+x); change(); } }
     else if (c === 'mix') { if (S.phase !== 'play') { setTeams(S.teamsN); change(); } }
+    else if (c === 'bot') addBot();
+    else if (c === 'nobot') { if (S.phase !== 'play') { const b = botIds(); b.forEach(id => delete S.players[id]); S.order = ids(); change(); } }
     else if (c === 'live') { S.live = !S.live; change(); }
     else if (c === 'mute') { muted = !muted; if (muted) { speechSynthesis?.cancel(); } if (S.g?.st === 'music' && !S.g.paused) music(!muted); change(); }
     else if (c === 'flip') { S.g?.alive?.includes(x) ? knock(x) : revive(x); }
@@ -316,7 +343,7 @@ const Screen = (() => {
   function controls() {
     if (S.phase === 'play') return btn('next', S.g.paused ? 'Продолжить' : 'Дальше', '', 'go') + (S.g.alive && S.g.st !== 'intro' && !S.g.paused ? btn('pause', 'Пауза') : '') + btn('end', 'Закончить игру') + tools();
     return `<div class="games">${Object.entries(GAMES).map(([k, G]) => btn('start', `<b>${G.i}</b>${G.n}`, k)).join('')}</div>
-      <span class="seg">${[0, 2, 3, 4].map(n => btn('teams', n ? n + ' команды' : 'Без команд', n, S.teamsN === n ? 'on' : '')).join('')}</span>${S.teamsN ? btn('mix', 'Перемешать') : ''}${S.phase !== 'lobby' ? btn('lobby', 'Показать QR') : ''}${ids().some(id => P(id).s) ? btn('final', 'Подвести итоги') : ''}${S.phase === 'final' ? btn('zero', 'Обнулить очки') : ''}` + tools();
+      <span class="seg">${[0, 2, 3, 4].map(n => btn('teams', n ? n + ' команды' : 'Без команд', n, S.teamsN === n ? 'on' : '')).join('')}</span>${S.teamsN ? btn('mix', 'Перемешать') : ''}${S.phase !== 'lobby' ? btn('lobby', 'Показать QR') : ''}${ids().some(id => P(id).s) ? btn('final', 'Подвести итоги') : ''}${S.phase === 'final' ? btn('zero', 'Обнулить очки') : ''}` + (botIds().length < BOTS.length ? btn('bot', 'Добавить бота') : '') + (botIds().length ? btn('nobot', 'Убрать ботов') : '') + tools();
   }
   const tools = () => btn('live', S.live ? 'Задания читает ведущий' : 'Задания читает приложение') + btn('mute', muted ? 'Включить звук' : 'Выключить звук') + btn('host', 'Пульт на телефон') + btn('full', 'Во весь экран');
 
@@ -350,6 +377,6 @@ const Screen = (() => {
       S = { code: b + String(rnd(1e5)).padStart(5, '0'), key: uid(), teamsN: 2, players: {}, order: [], bonus: [0, 0, 0, 0], phase: 'lobby', g: null, last: null, live: false, used: {} };
       connect();
     },
-    resume(s) { audio(); S = s; ids().forEach(id => P(id).on = 0); connect(); },
+    resume(s) { audio(); S = s; ids().forEach(id => P(id).on = P(id).bot ? 1 : 0); connect(); },
   };
 })();
