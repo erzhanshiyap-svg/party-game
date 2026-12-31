@@ -3,6 +3,9 @@ const Screen = (() => {
   const SPEED = +QS.get('speed') || 1;           // только для проверки: ускоряет таймеры
   let S, net, up = false, timers = [], pubT, seq = 0, until = 0, total = 0, muted = false, dialog = '';
   const sess = uid();
+  const BANK = { quiz: () => QUIZ, hp: () => HP, joke: () => JOKES, truth: () => TRUTH };
+  const isQuiz = g => !!g && g.k in BANK, isTalk = g => !!g && (g.k === 'croc' || g.k === 'taboo'), isTap = g => !!g && (g.k === 'tug' || g.k === 'snitch');
+  let more = false;
   const $ = q => document.querySelector(q);
   const P = id => S.players[id];
   const ids = () => S.order.filter(id => P(id));
@@ -60,7 +63,7 @@ const Screen = (() => {
   /* ---------- рассылка ---------- */
   function pub() {
     const g = S.g && Object.fromEntries(Object.entries(S.g).filter(([k]) => k[0] !== '_'));
-    return { sess, seq: ++seq, teamsN: S.teamsN, players: S.players, order: ids(), bonus: S.bonus, phase: S.phase, g, last: S.last, live: S.live, muted,
+    return { ver: VERSION, sess, seq: ++seq, teamsN: S.teamsN, players: S.players, order: ids(), bonus: S.bonus, phase: S.phase, g, last: S.last, live: S.live, muted,
       left: until ? Math.max(0, until - Date.now()) : 0, total };
   }
   function change() {
@@ -88,7 +91,7 @@ const Screen = (() => {
     if (GAMES[k].out) { S.g.alive = ids(); S.g.out = []; }
     clock(12000); say(GAMES[k].n + '. ' + GAMES[k].how, () => later(1200, run)); change();
   }
-  const run = () => { stop(); ({ simon: simon, flies: flies, freeze: freeze, quiz: quiz, react: react, tug: tugCount, croc: crocNext, who: who })[S.g.k](); };
+  const run = () => { stop(); ({ simon, flies, freeze, quiz, hp: quiz, joke: quiz, truth: quiz, react, tug: tugCount, snitch: tugCount, croc: crocNext, taboo: crocNext, who, wit, potion, duel })[S.g.k](); };
   function finish() {
     stop(); const g = S.g; if (!g) return;
     if (g.alive) {
@@ -121,7 +124,8 @@ const Screen = (() => {
   }
   function stillness() { stop(); S.g.st = 'still'; say('Замри!'); clock(6000); later(6000, freeze); change(); }
   function knock(id) {
-    const g = S.g; if (!g?.alive || g.st === 'intro' || !g.alive.includes(id)) return;
+    const g = S.g; if (g?.holder === id && g.st === 'hold') return boom();
+    if (!g?.alive || g.st === 'intro' || !g.alive.includes(id)) return;
     g.alive = g.alive.filter(x => x !== id); g.out.push({ id, step: g.n }); P(id).o++; sfx.bad(); watchEnd(); change();
   }
   function revive(id) {
@@ -133,11 +137,14 @@ const Screen = (() => {
 
   function quiz() {
     const g = S.g; if (g.n >= 7) return finish();
-    const [q, right, ...bad] = pick('quiz', QUIZ); g.n++; g.st = 'ask'; g.q = q; g.opts = shuffle([right, ...bad]); g._r = g.opts.indexOf(right); delete g.r; delete g.counts; g.done = []; g._a = {};
-    clock(18000); later(18000, reveal); say(q); change();
+    const row = pick(g.k, BANK[g.k]()); g.n++; g.st = 'ask'; g.q = row[0];
+    if (g.k === 'truth') { g.opts = ['Правда', 'Бред']; g._r = row[1] ? 0 : 1; g._note = row[2]; }
+    else { g.opts = shuffle(row.slice(1, 5)); g._r = g.opts.indexOf(row[1]); g._note = row[5]; }
+    delete g.r; delete g.note; delete g.counts; g.done = []; g._a = {};
+    const ms = g.k === 'hp' ? 25000 : 18000; clock(ms); later(ms, reveal); say(g.q); change();
   }
   function reveal() {
-    stop(); const g = S.g; g.st = 'show'; g.r = g._r; g.counts = [0, 0, 0, 0]; g.ok = [];
+    stop(); const g = S.g; g.st = 'show'; g.r = g._r; g.note = g._note; g.counts = g.opts.map(() => 0); g.ok = [];
     for (const id in g._a) if (P(id)) { const a = g._a[id]; g.counts[a.i]++; P(id).qa++; if (a.i === g.r) { P(id).q++; g.ok.push(id); give(id, 50 + Math.round(50 * a.f)); } }
     g.ok.length ? sfx.good() : sfx.bad(); clock(7000); later(7000, quiz); change();
   }
@@ -153,7 +160,7 @@ const Screen = (() => {
   }
 
   function tugCount() { const g = S.g; g.st = 'ready'; g.taps = {}; clock(3000); [0, 1000, 2000].forEach(t => later(t, sfx.tick)); later(3000, tug); change(); }
-  function tug() { S.g.st = 'go'; sfx.good(); clock(12000); later(12000, () => { S.g.st = 'stop'; until = 0; later(1500, tugEnd); change(); }); change(); }
+  function tug() { const ms = S.g.k === 'snitch' ? 20000 : 12000; S.g.st = 'go'; sfx.good(); clock(ms); later(ms, () => { S.g.st = 'stop'; until = 0; later(1500, tugEnd); change(); }); change(); }
   const tugRows = g => S.teamsN ? [...Array(S.teamsN).keys()].map(t => { const m = members(t); return { t, v: m.length ? m.reduce((s, id) => s + (g.taps[id] || 0), 0) / m.length : 0 }; })
     : ids().map(id => ({ id, v: g.taps[id] || 0 })).sort((a, b) => b.v - a.v).slice(0, 8);
   function tugEnd() {
@@ -169,10 +176,15 @@ const Screen = (() => {
     g.n++; g.st = 'ready'; g.who = who; g.words = []; until = 0; change();
   }
   function crocGo() { const g = S.g; stop(); g.st = 'go'; clock(60000); later(60000, crocEnd); later(50000, sfx.tick); word(); change(); }
-  const word = () => { S.g._w = pick('croc', WORDS); whisper(S.g.who, { w: S.g._w }); };
-  function crocEnd() { stop(); S.g.st = 'show'; whisper(S.g.who, { w: '' }); sfx.win(); clock(5000); later(5000, crocNext); change(); }
+  const rivals = g => S.teamsN && P(g.who) ? ids().filter(id => P(id).t !== P(g.who).t) : [];
+  function word() {
+    const g = S.g; if (g.k === 'croc') { g._w = pick('croc', WORDS); g._ban = null; } else [g._w, ...g._ban] = pick('taboo', TABOO);
+    tell(g.who); if (g._ban) rivals(g).forEach(tell);
+  }
+  const tell = id => { const g = S.g; whisper(id, { w: g._w, ban: g._ban, spy: id !== g.who }); };
+  function crocEnd() { stop(); const g = S.g; g.st = 'show'; [g.who, ...(g._ban ? rivals(g) : [])].forEach(id => whisper(id, { w: '' })); sfx.win(); clock(5000); later(5000, crocNext); change(); }
   function crocWord(ok) {
-    const g = S.g; if (g?.k !== 'croc' || g.st !== 'go') return;
+    const g = S.g; if (!isTalk(g) || g.st !== 'go') return;
     if (ok) { g.words.push(g._w); sfx.good(); P(g.who).c++; if (S.teamsN) { S.bonus[P(g.who).t] += 20; gain[g.who] = (gain[g.who] || 0) + 20; } else give(g.who, 20); }
     word(); change();
   }
@@ -199,27 +211,63 @@ const Screen = (() => {
   // На каждом новом шаге игры бот решает, что сделать, и отвечает так же, как телефон.
   let botStep = '';
   function bots() {
-    const g = S.g, key = g ? [g.k, g.n, g.st, !!g.paused].join() : ''; if (key === botStep) return; botStep = key;
+    const g = S.g, key = g ? [g.k, g.n, g.st, g.holder, !!g.paused].join() : ''; if (key === botStep) return; botStep = key;
     if (!g || g.paused) return;
     const act = (ms, m) => setTimeout(() => { if (S.g === g && botStep === key) onMsg(m()); }, ms / SPEED);
     botIds().forEach(id => {
       const soon = 1500 + rnd(3500);
+      if (g.st === 'hold' && g.holder === id) act(1500 + rnd(3000), () => ({ t: 'pass', id }));
+      if (g.st === 'pick') act(soon, () => ({ t: 'ans', id, n: g.n, x: rnd(3) }));
+      if (g.st === 'write') act(soon, () => ({ t: 'text', id, n: g.n, x: BOT_WIT[rnd(BOT_WIT.length)] }));
+      if (g.st === 'vote') act(soon, () => ({ t: 'ans', id, n: g.n, x: shuffle(g._own.map((_, i) => i).filter(i => g._own[i] !== id))[0] ?? 0 }));
       if (['check', 'still'].includes(g.st) && g.n > 1 && Math.random() < .25) act(soon * .6, () => ({ t: 'out', id }));
-      if (g.st === 'ask' && g.k === 'quiz') act(soon, () => ({ t: 'ans', id, n: g.n, x: Math.random() < .5 ? g._r : rnd(4) }));
+      if (g.st === 'ask' && isQuiz(g)) act(soon, () => ({ t: 'ans', id, n: g.n, x: Math.random() < .5 ? g._r : rnd(g.opts.length) }));
       if (g.st === 'ask' && g.k === 'who') act(soon, () => ({ t: 'ans', id, n: g.n, x: ids()[rnd(ids().length)] }));
       if (g.st === 'go' && g.k === 'react') { const ms = 300 + rnd(500); act(ms * SPEED, () => ({ t: 'react', id, n: g.n, x: ms })); }
+      if (g.st === 'go' && g.k === 'snitch') for (let i = 1; i <= 18; i++) act(i * 1000, () => ({ t: 'tap', id, x: Math.ceil(i * .8) }));
       if (g.st === 'go' && g.k === 'tug') for (let i = 1; i <= 23; i++) act(i * 500, () => ({ t: 'tap', id, x: i * 3 }));
-      if (g.k === 'croc' && g.who === id && g.st === 'ready') act(2500, () => ({ t: 'cgo', id }));
-      if (g.k === 'croc' && g.who === id && g.st === 'go') for (let i = 1; i <= 5; i++) act(i * 9000, () => ({ t: 'cok', id }));
+      if (isTalk(g) && g.who === id && g.st === 'ready') act(2500, () => ({ t: 'cgo', id }));
+      if (isTalk(g) && g.who === id && g.st === 'go') for (let i = 1; i <= 5; i++) act(i * 9000, () => ({ t: 'cok', id }));
     });
+  }
+
+  // Острослов: все пишут шутку, потом голосуют без имён
+  function wit() { const g = S.g; if (g.n >= 3) return finish(); g.n++; g.st = 'write'; g.q = pick('wit', WIT); g.done = []; g._a = {}; g._text = {}; delete g.list; delete g.texts; clock(60000); later(60000, witVote); say(g.q); change(); }
+  function witVote() {
+    stop(); const g = S.g; g._own = shuffle(Object.keys(g._text).filter(P)); g.texts = g._own.map(id => g._text[id]); g.done = []; g._a = {};
+    if (g._own.length < 2) return witShow(); g.st = 'vote'; clock(30000); later(30000, witShow); change();
+  }
+  function witShow() {
+    stop(); const g = S.g, c = g._own.map(() => 0); g.st = 'show'; Object.values(g._a).forEach(i => c[i]++);
+    g.list = g._own.map((id, i) => [id, c[i], g.texts[i]]).filter(x => P(x[0])).sort((a, b) => b[1] - a[1]);
+    g.list.forEach(([id, n]) => { P(id).j = (P(id).j || 0) + n; give(id, n * 40); }); sfx.good(); clock(12000); later(12000, wit); change();
+  }
+
+  // Взрывное зелье: котёл летает между телефонами, пока не рванёт
+  const alive = () => S.g.alive.filter(id => P(id));
+  function toss(from) { const all = alive().filter(id => id !== from), on = all.filter(id => P(id).on); const l = on.length ? on : all; S.g.holder = l[rnd(l.length)]; S.g.pass = (S.g.pass || 0) + 1; }
+  function potion() {
+    const g = S.g; if (alive().length < 2) return finish(); g.n++; g.st = 'hold'; until = 0; toss(g.holder);
+    const ms = (alive().length > 6 ? 8000 : 11000) + rnd(9000); for (let t = 900; t < ms; t += Math.max(260, 1000 - t / 16)) later(t, sfx.tick);
+    later(ms, boom); change();
+  }
+  function boom() { stop(); const g = S.g, id = g.holder; g.st = 'boom'; g.boom = id; if (g.alive.includes(id)) { g.alive = g.alive.filter(x => x !== id); g.out.push({ id, step: g.n }); P(id).o++; } sfx.bad(); say('Бабах!'); clock(4500); later(4500, potion); change(); }
+
+  // Дуэль: заклинание i бьёт заклинание i+1
+  function duel() { const g = S.g; if (alive().length < 2 || g.n >= 10) return finish(); g.n++; g.st = 'pick'; g.done = []; g._a = {}; delete g.lord; delete g.fell; clock(10000); later(10000, duelShow); change(); }
+  function duelShow() {
+    stop(); const g = S.g; g.st = 'show'; g.lord = rnd(3); const lost = alive().filter(id => !(id in g._a) || (g.lord + 1) % 3 === g._a[id]);
+    g.mercy = lost.length === alive().length; g.fell = g.mercy ? [] : lost;
+    g.fell.forEach(id => { g.out.push({ id, step: g.n }); P(id).o++; }); g.alive = g.alive.filter(id => !g.fell.includes(id));
+    g.fell.length ? sfx.bad() : sfx.good(); say(SPELLS[g.lord][1] + '!'); clock(5500); later(5500, duel); change();
   }
 
   // Кнопка «Дальше» ведущего: переходит к следующему шагу в любой игре.
   function next() {
     const g = S.g; if (!g) return; if (g.paused) return pause();
-    const m = { cmd: check, music: stillness, ask: g.k === 'quiz' ? reveal : whoShow };
-    if (g.st === 'ready' && g.k === 'croc') return crocGo();
-    if (g.st === 'go' && g.k === 'croc') return crocEnd();
+    const m = { cmd: check, music: stillness, ask: isQuiz(g) ? reveal : whoShow, write: witVote, vote: witShow, pick: duelShow, hold: boom };
+    if (g.st === 'ready' && isTalk(g)) return crocGo();
+    if (g.st === 'go' && isTalk(g)) return crocEnd();
     if (['ready', 'go', 'stop', 'wait'].includes(g.st)) return;
     (m[g.st] || run)();
   }
@@ -236,7 +284,7 @@ const Screen = (() => {
     if (m.t === 'join') {
       if (!P(id)) {
         if (ids().length >= 60) return;
-        S.players[id] = { s: 0, w: 0, o: 0, q: 0, qa: 0, r: 0, v: 0, c: 0, t: S.teamsN ? smallest() : 0 }; S.order.push(id); sfx.good();
+        S.players[id] = { s: 0, w: 0, o: 0, q: 0, qa: 0, r: 0, v: 0, c: 0, j: 0, t: S.teamsN ? smallest() : 0 }; S.order.push(id); sfx.good();
       }
       Object.assign(P(id), { n: String(m.n || 'Гость').trim().slice(0, 14) || 'Гость', a: AVATARS.includes(m.a) ? m.a : AVATARS[0], on: 1 }); return change();
     }
@@ -244,14 +292,26 @@ const Screen = (() => {
     const p = P(id); if (!p) return;
     if (m.t === 'bye') { p.on = 0; return change(); }
     p.on = 1;
-    if (m.t === 'hello') { if (g?.k === 'croc' && g.who === id && g.st === 'go') whisper(id, { w: g._w }); return change(); }
+    if (m.t === 'hello') { if (isTalk(g) && g.st === 'go' && (g.who === id || (g._ban && rivals(g).includes(id)))) tell(id); return change(); }
     if (m.t === 'team' && S.phase !== 'play' && Number.isInteger(m.x) && m.x >= 0 && m.x < S.teamsN) { p.t = m.x; return change(); }
     if (!g) return;
-    if (m.t === 'out') return knock(id);
-    if (m.t === 'undo') { const o = g.out?.find(o => o.id === id); if (o && o.step >= g.n - 1) revive(id); return; }
+    if (m.t === 'out') return GAMES[g.k].auto ? null : knock(id);
+    if (m.t === 'pass') { if (g.st === 'hold' && g.holder === id && !g.paused) { toss(id); change(); } return; }
+    if (m.t === 'text' && g.st === 'write' && m.n === g.n && !(id in g._text)) {
+      const x = String(m.x || '').replace(/\s+/g, ' ').trim().slice(0, 80); if (!x) return; g._text[id] = x;
+      g.done.push(id); if (ids().filter(x => P(x).on).every(x => g.done.includes(x))) return witVote(); return change();
+    }
+    if (m.t === 'ans' && g.st === 'vote' && m.n === g.n && !(id in g._a) && g._own[m.x] && g._own[m.x] !== id) {
+      g._a[id] = m.x; g.done.push(id); if (ids().filter(x => P(x).on).every(x => g.done.includes(x))) return witShow(); return change();
+    }
+    if (m.t === 'ans' && g.st === 'pick' && m.n === g.n && !(id in g._a) && g.alive.includes(id) && [0, 1, 2].includes(m.x)) {
+      g._a[id] = m.x; g.done.push(id); if (alive().filter(x => P(x).on).every(x => g.done.includes(x))) return duelShow(); return change();
+    }
+    if (m.t === 'undo') { if (GAMES[g.k].auto) return; const o = g.out?.find(o => o.id === id); if (o && o.step >= g.n - 1) revive(id); return; }
+    if (m.t === 'ans' && g.st !== 'ask') return;
     const answered = () => { g.done.push(id); const need = ids().filter(x => P(x).on); return need.every(x => g.done.includes(x)); };
     if (m.t === 'ans' && g.st === 'ask' && m.n === g.n && !(id in g._a)) {
-      if (g.k === 'quiz' && [0, 1, 2, 3].includes(m.x)) { g._a[id] = { i: m.x, f: Math.max(0, (until - Date.now()) / total) }; if (answered()) return reveal(); }
+      if (isQuiz(g) && Number.isInteger(m.x) && m.x >= 0 && m.x < g.opts.length) { g._a[id] = { i: m.x, f: Math.max(0, (until - Date.now()) / total) }; if (answered()) return reveal(); }
       else if (g.k === 'who' && P(m.x)) { g._a[id] = m.x; if (answered()) return whoShow(); }
       return change();
     }
@@ -259,8 +319,8 @@ const Screen = (() => {
       g._a[id] = m.x === null || g.st === 'wait' ? null : Math.max(80, Math.min(3000, Math.round(+m.x || 3000)));
       if (answered()) return reactShow(); return change();
     }
-    if (m.t === 'tap' && g.k === 'tug' && ['go', 'stop'].includes(g.st)) { g.taps[id] = Math.max(g.taps[id] || 0, Math.min(260, Math.floor(+m.x) || 0)); return change(); }
-    if (g.k === 'croc' && g.who === id) { if (m.t === 'cgo' && g.st === 'ready') crocGo(); if (m.t === 'cok') crocWord(true); if (m.t === 'cskip') crocWord(false); }
+    if (m.t === 'tap' && isTap(g) && ['go', 'stop'].includes(g.st)) { g.taps[id] = Math.max(g.taps[id] || 0, Math.min(g.k === 'snitch' ? 60 : 260, Math.floor(+m.x) || 0)); return change(); }
+    if (isTalk(g) && g.who === id) { if (m.t === 'cgo' && g.st === 'ready') crocGo(); if (m.t === 'cok') crocWord(true); if (m.t === 'cskip') crocWord(false); }
   }
 
   /* ---------- управление ---------- */
@@ -273,6 +333,7 @@ const Screen = (() => {
     else if (c === 'final') { if (S.phase !== 'play') { stop(); S.phase = 'final'; sfx.win(); change(); } }
     else if (c === 'teams') { if (S.phase !== 'play' && [0, 2, 3, 4].includes(+x)) { setTeams(+x); change(); } }
     else if (c === 'mix') { if (S.phase !== 'play') { setTeams(S.teamsN); change(); } }
+    else if (c === 'more') { more = !more; render(); }
     else if (c === 'bot') addBot();
     else if (c === 'nobot') { if (S.phase !== 'play') { const b = botIds(); b.forEach(id => delete S.players[id]); S.order = ids(); change(); } }
     else if (c === 'live') { S.live = !S.live; change(); }
@@ -280,7 +341,7 @@ const Screen = (() => {
     else if (c === 'flip') { S.g?.alive?.includes(x) ? knock(x) : revive(x); }
     else if (c === 'kick') { if (S.phase !== 'play' && P(x)) { delete S.players[x]; S.order = ids(); change(); } }
     else if (c === 'qr' || c === 'host') { dialog = dialog === c ? '' : c; render(); }
-    else if (c === 'zero') { if (S.phase !== 'play') { ids().forEach(id => Object.assign(P(id), { s: 0, w: 0, o: 0, q: 0, qa: 0, r: 0, v: 0, c: 0 })); S.bonus = [0, 0, 0, 0]; S.last = null; S.phase = 'lobby'; change(); } }
+    else if (c === 'zero') { if (S.phase !== 'play') { ids().forEach(id => Object.assign(P(id), { s: 0, w: 0, o: 0, q: 0, qa: 0, r: 0, v: 0, c: 0, j: 0 })); S.bonus = [0, 0, 0, 0]; S.last = null; S.phase = 'lobby'; change(); } }
     else if (c === 'full') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {}); }
   }
 
@@ -297,27 +358,27 @@ const Screen = (() => {
   function board() {
     const rank = ids().sort((a, b) => P(b).s - P(a).s);
     const teams = S.teamsN ? [...Array(S.teamsN).keys()].sort((a, b) => teamScore(b) - teamScore(a)).map(t => `<li style="--c:${TEAMS[t].c}"><span>${TEAMS[t].n}</span><b>${teamScore(t)}</b></li>`).join('') : '';
-    return `${teams ? `<h2>Команды</h2><ol class="teams">${teams}</ol>` : ''}<h2>Игроки</h2>
+    return `${teams ? `<h2>Кубок школы</h2><ol class="teams">${teams}</ol>` : ''}<h2>Игроки</h2>
       <ol class="rank">${rank.slice(0, 14).map(id => `<li class="${P(id).on ? '' : 'off'}" style="--c:${color(id)}"><b>${P(id).a}</b><span>${esc(P(id).n)}</span><em>${P(id).s}</em></li>`).join('') || '<li>Пока никого</li>'}</ol>${rank.length > 14 ? `<p>и ещё ${rank.length - 14}</p>` : ''}`;
   }
   function table() {
     const rank = ids().sort((a, b) => P(b).s - P(a).s);
-    return `<div class="tbl"><table><thead><tr><th>Игрок</th><th>Очки</th><th>Победы</th><th>Вылеты</th><th>Верные ответы</th><th>Реакция</th><th>Слова</th><th>Голоса</th></tr></thead><tbody>${rank.map(id => { const p = P(id); return `<tr><td>${chip(id)}</td><td><b>${p.s}</b></td><td>${p.w}</td><td>${p.o}</td><td>${p.qa ? p.q + ' из ' + p.qa : '–'}</td><td>${p.r ? p.r + ' мс' : '–'}</td><td>${p.c || '–'}</td><td>${p.v || '–'}</td></tr>`; }).join('')}</tbody></table></div>`;
+    return `<div class="tbl"><table><thead><tr><th>Игрок</th><th>Очки</th><th>Победы</th><th>Вылеты</th><th>Верные ответы</th><th>Реакция</th><th>Слова</th><th>Голоса</th><th>Шутки</th></tr></thead><tbody>${rank.map(id => { const p = P(id); return `<tr><td>${chip(id)}</td><td><b>${p.s}</b></td><td>${p.w}</td><td>${p.o}</td><td>${p.qa ? p.q + ' из ' + p.qa : '–'}</td><td>${p.r ? p.r + ' мс' : '–'}</td><td>${p.c || '–'}</td><td>${p.v || '–'}</td><td>${p.j || '–'}</td></tr>`; }).join('')}</tbody></table></div>`;
   }
   const best = (f, min = 1) => { const l = ids().filter(id => f(P(id)) >= min).sort((a, b) => f(P(b)) - f(P(a))); return l[0]; };
   function final() {
     const r = ids().sort((a, b) => P(b).s - P(a).s), pod = [r[1], r[0], r[2]];
     const wt = S.teamsN && [...Array(S.teamsN).keys()].sort((a, b) => teamScore(b) - teamScore(a))[0];
-    const aw = [['Самый стойкий', best(p => p.w)], ['Знаток', best(p => p.q)], ['Молния', best(p => p.r ? 5000 - p.r : 0)], ['Актёр вечера', best(p => p.c)], ['Любимец публики', best(p => p.v)]].filter(a => a[1]);
+    const aw = [['Самый стойкий', best(p => p.w)], ['Знаток', best(p => p.q)], ['Молния', best(p => p.r ? 5000 - p.r : 0)], ['Актёр вечера', best(p => p.c)], ['Любимец публики', best(p => p.v)], ['Главный шутник', best(p => p.j || 0)]].filter(a => a[1]);
     const tie = S.teamsN && [...Array(S.teamsN).keys()].filter(t => teamScore(t) === teamScore(wt)).length > 1;
-    return `<h1>${tie ? 'Ничья, победила дружба!' : S.teamsN ? `Победили ${TEAMS[wt].n}!` : r[0] ? `${esc(P(r[0]).n)} побеждает!` : 'Итоги'}</h1><div class="podium">${pod.map((id, i) => id ? `<div class="p${[2, 1, 3][i]}" style="--c:${color(id)}"><b>${P(id).a}</b><span>${esc(P(id).n)}</span><em>${P(id).s}</em></div>` : '').join('')}</div>
+    return `<h1>${tie ? 'Ничья, победила дружба!' : S.teamsN ? `Кубок школы у ${TEAMS[wt].g}!` : r[0] ? `${esc(P(r[0]).n)} побеждает!` : 'Итоги'}</h1><div class="podium">${pod.map((id, i) => id ? `<div class="p${[2, 1, 3][i]}" style="--c:${color(id)}"><b>${P(id).a}</b><span>${esc(P(id).n)}</span><em>${P(id).s}</em></div>` : '').join('')}</div>
       <div class="awards">${aw.map(([t, id]) => `<div><small>${t}</small>${chip(id)}</div>`).join('')}</div>${table()}`;
   }
   function lobby() {
     const local = /^(file:|https?:\/\/(localhost|127\.))/.test(location.href);
     const groups = S.teamsN ? `<div class="cols">${[...Array(S.teamsN).keys()].map(t => `<section style="--c:${TEAMS[t].c}"><h3>${TEAMS[t].n}</h3>${chips(members(t))}</section>`).join('')}</div>` : chips(ids());
     return `<div class="lobby"><div class="join"><div class="qr">${qr(joinUrl())}</div><p>Наведите камеру телефона</p><strong>${S.code}</strong>${local ? '<p class="warn">Страница открыта с этого компьютера. Чтобы гости вошли, откройте её по адресу в интернете.</p>' : ''}</div>
-      <div class="who"><h1>${ids().length ? 'С нами ' + plural(ids().length, 'игрок', 'игрока', 'игроков') : 'Ждём гостей'}</h1>${groups}</div></div>
+      <div class="who"><h1>${ids().length ? 'С нами ' + plural(ids().length, 'волшебник', 'волшебника', 'волшебников') : 'Ждём волшебников'}</h1>${groups}</div></div>
       ${ids().some(id => P(id).s) ? table() : ''}`;
   }
   function play() {
@@ -325,14 +386,19 @@ const Screen = (() => {
     if (g.st === 'intro') return `${head}<p class="huge">${G.how}</p>${bar()}`;
     if (g.alive) {
       const mid = g.paused ? '<p class="huge">Пауза</p>' : g.k === 'freeze' ? (g.st === 'music' ? '<p class="mega">Танцуем!</p>' : '<p class="mega ice">Замри!</p>')
+        : g.k === 'potion' ? (g.st === 'boom' ? `<p class="mega boom">Бабах!</p><p>${P(g.boom) ? esc(P(g.boom).n) : 'Кто-то'} весь в зелье</p>` : `<p class="huge">Котёл у игрока</p>${chips([g.holder], 'xl')}<p>Передач: ${g.pass}</p>`)
+        : g.k === 'duel' ? (g.st === 'pick' ? `<p class="huge">Выбирайте заклинание!</p><p>Готовы ${g.done.length} из ${g.alive.length}</p>` : `<p>Тёмный Лорд применил</p><p class="huge">${SPELLS[g.lord].join(' ')}!</p><p class="verdict ${g.fell.length ? 'trap' : ''}">${g.mercy ? 'Проиграли все разом, Тёмный Лорд даёт ещё шанс' : g.fell.length ? 'Повержены: ' + g.fell.filter(P).map(id => esc(P(id).n)).join(', ') : 'Все устояли!'}</p>`)
         : g.st === 'cmd' ? `<p class="huge">${S.live ? 'Слушайте ведущего' : esc(g.text)}</p>`
         : `<p class="huge">${esc(g.text)}</p><p class="verdict ${g.trap ? 'trap' : ''}">${g.k === 'flies' ? (g.trap ? 'Не летает! Кто поднял руки, вылетает' : 'Летает! Кто не поднял руки, вылетает') : g.trap ? 'Ловушка! Кто выполнил, вылетает' : 'Кто не выполнил, вылетает'}</p>`;
       return `${head}<div class="mid">${mid}</div>${bar()}<div class="alive"><h3>В игре ${g.alive.length} из ${g.alive.length + g.out.length}</h3>${chips(g.alive)}${g.out.length ? `<h3>Вылетели</h3>${chips([...g.out].reverse().map(o => o.id), 'gone')}` : ''}</div>`;
     }
-    if (g.k === 'quiz') return `${head}<small class="step">Вопрос ${g.n} из 7</small><p class="huge q">${esc(g.q)}</p><div class="opts">${g.opts.map((o, i) => `<div class="o${i} ${g.st === 'show' ? (i === g.r ? 'yes' : 'no') : ''}"><span>${esc(o)}</span>${g.counts ? `<b>${g.counts[i]}</b>` : ''}</div>`).join('')}</div>${bar()}<div class="alive">${g.st === 'ask' ? `<h3>Ответили ${g.done.length} из ${ids().length}</h3>` : g.ok.length ? `<h3>Ответили верно</h3>${chips(g.ok)}` : '<h3>Никто не угадал</h3>'}</div>`;
+    if (isQuiz(g)) return `${head}<small class="step">Вопрос ${g.n} из 7</small><p class="huge q">${esc(g.q)}</p><div class="opts">${g.opts.map((o, i) => `<div class="o${i} ${g.st === 'show' ? (i === g.r ? 'yes' : 'no') : ''}"><span>${esc(o)}</span>${g.counts ? `<b>${g.counts[i]}</b>` : ''}</div>`).join('')}</div>${bar()}${g.note ? `<p class="note">${esc(g.note)}</p>` : ''}<div class="alive">${g.st === 'ask' ? `<h3>Ответили ${g.done.length} из ${ids().length}</h3>` : g.ok.length ? `<h3>Ответили верно</h3>${chips(g.ok)}` : '<h3>Никто не угадал</h3>'}</div>`;
     if (g.k === 'react') return `${head}<small class="step">Попытка ${g.n} из 3</small>` + (g.st === 'show' ? `<ol class="big-list">${g.list.slice(0, 10).map(([id, ms]) => `<li>${chip(id)}<b>${ms === null ? 'фальстарт' : ms + ' мс'}</b></li>`).join('') || '<li>Никто не нажал</li>'}</ol>` : `<p class="mega ${g.st}">${g.st === 'go' ? 'Жми!' : 'Ждём…'}</p>`);
-    if (g.k === 'tug') { const rows = tugRows(g), mx = Math.max(1, ...rows.map(r => r.v)); return `${head}<p class="mega">${g.st === 'ready' ? 'Приготовились' : g.st === 'go' ? 'Стучите!' : 'Стоп!'}</p>${bar()}<div class="tug">${rows.map(r => `<div style="--c:${r.id ? color(r.id) : TEAMS[r.t].c};--w:${r.v / mx * 100}%"><i></i><span>${r.id ? P(r.id).a + ' ' + esc(P(r.id).n) : TEAMS[r.t].n}</span><b>${Math.round(r.v)}</b></div>`).join('')}</div>`; }
-    if (g.k === 'croc') return `${head}<div class="mid"><p class="huge">${P(g.who) ? P(g.who).a + ' ' + esc(P(g.who).n) : ''}${g.st === 'ready' ? ', ваш выход!' : g.st === 'go' ? ' показывает' : ': ' + plural(g.words.length, 'слово', 'слова', 'слов')}</p><p>${S.teamsN && P(g.who) ? `Отгадывает команда «${TEAMS[P(g.who).t].n}»` : 'Отгадывают все'}</p></div>${bar()}<div class="alive"><h3>Отгадано: ${g.words.length}</h3><div class="chips">${g.words.map(w => `<span class="chip">${esc(w)}</span>`).join('')}</div></div>`;
+    if (isTap(g)) { const rows = tugRows(g), mx = Math.max(1, ...rows.map(r => r.v)); return `${head}<p class="mega">${g.st === 'ready' ? 'Приготовились' : g.st === 'go' ? (g.k === 'snitch' ? 'Ловите!' : 'Стучите!') : 'Стоп!'}</p>${bar()}<div class="tug">${rows.map(r => `<div style="--c:${r.id ? color(r.id) : TEAMS[r.t].c};--w:${r.v / mx * 100}%"><i></i><span>${r.id ? P(r.id).a + ' ' + esc(P(r.id).n) : TEAMS[r.t].n}</span><b>${Math.round(r.v)}</b></div>`).join('')}</div>`; }
+    if (isTalk(g)) return `${head}<div class="mid"><p class="huge">${P(g.who) ? P(g.who).a + ' ' + esc(P(g.who).n) : ''}${g.st === 'ready' ? ', ваш выход!' : g.st === 'go' ? (g.k === 'croc' ? ' показывает' : ' объясняет') : ': ' + plural(g.words.length, 'слово', 'слова', 'слов')}</p><p>${S.teamsN && P(g.who) ? `Отгадывает факультет «${TEAMS[P(g.who).t].n}»` : 'Отгадывают все'}</p></div>${bar()}<div class="alive"><h3>Отгадано: ${g.words.length}</h3><div class="chips">${g.words.map(w => `<span class="chip">${esc(w)}</span>`).join('')}</div></div>`;
+    if (g.k === 'wit') return `${head}<small class="step">Раунд ${g.n} из 3</small><p class="huge q">${esc(g.q)}</p>${bar()}` + (g.st === 'write' ? `<div class="alive"><h3>Придумали ${g.done.length} из ${ids().length}</h3><p>Пишите на телефонах</p></div>`
+      : g.st === 'vote' ? `<div class="jokes">${g.texts.map(t => `<p>${esc(t)}</p>`).join('')}</div><h3>Проголосовали ${g.done.length} из ${ids().length}</h3>`
+      : `<div class="jokes">${g.list.map(([id, n, t]) => `<p>${esc(t)}<span>${chip(id)}<b>${plural(n, 'голос', 'голоса', 'голосов')}</b></span></p>`).join('') || '<p>Все слишком серьёзные</p>'}</div>`);
     if (g.k === 'who') return `${head}<small class="step">Раунд ${g.n} из 5</small><p class="huge q">${esc(g.q)}</p>${bar()}` + (g.st === 'ask' ? `<div class="alive"><h3>Проголосовали ${g.done.length} из ${ids().length}</h3></div>` : `<ol class="big-list">${g.list.slice(0, 6).map(([id, n]) => `<li>${chip(id)}<b>${plural(n, 'голос', 'голоса', 'голосов')}</b></li>`).join('') || '<li>Никто не проголосовал</li>'}</ol>`);
     return head;
   }
@@ -342,13 +408,13 @@ const Screen = (() => {
   }
   function controls() {
     if (S.phase === 'play') return btn('next', S.g.paused ? 'Продолжить' : 'Дальше', '', 'go') + (S.g.alive && S.g.st !== 'intro' && !S.g.paused ? btn('pause', 'Пауза') : '') + btn('end', 'Закончить игру') + tools();
-    return `<div class="games">${Object.entries(GAMES).map(([k, G]) => btn('start', `<b>${G.i}</b>${G.n}`, k)).join('')}</div>
-      <span class="seg">${[0, 2, 3, 4].map(n => btn('teams', n ? n + ' команды' : 'Без команд', n, S.teamsN === n ? 'on' : '')).join('')}</span>${S.teamsN ? btn('mix', 'Перемешать') : ''}${S.phase !== 'lobby' ? btn('lobby', 'Показать QR') : ''}${ids().some(id => P(id).s) ? btn('final', 'Подвести итоги') : ''}${S.phase === 'final' ? btn('zero', 'Обнулить очки') : ''}` + (botIds().length < BOTS.length ? btn('bot', 'Добавить бота') : '') + (botIds().length ? btn('nobot', 'Убрать ботов') : '') + tools();
+    return `<div class="games">${Object.entries(GAMES).filter(([, G]) => more || !G.more).map(([k, G]) => btn('start', `<b>${G.i}</b>${G.n}`, k)).join('')}</div>
+      <span class="seg">${[0, 2, 3, 4].map(n => btn('teams', n ? n + ' факультета' : 'Без факультетов', n, S.teamsN === n ? 'on' : '')).join('')}</span>${S.teamsN ? btn('mix', 'Распределяющая шляпа') : ''}${S.phase !== 'lobby' ? btn('lobby', 'Показать QR') : ''}${ids().some(id => P(id).s) ? btn('final', 'Подвести итоги') : ''}${S.phase === 'final' ? btn('zero', 'Обнулить очки') : ''}` + btn('more', more ? 'Скрыть старые игры' : 'Ещё игры') + (botIds().length < BOTS.length ? btn('bot', 'Добавить бота') : '') + (botIds().length ? btn('nobot', 'Убрать ботов') : '') + tools();
   }
   const tools = () => btn('live', S.live ? 'Задания читает ведущий' : 'Задания читает приложение') + btn('mute', muted ? 'Включить звук' : 'Выключить звук') + btn('host', 'Пульт на телефон') + btn('full', 'Во весь экран');
 
   function render() {
-    if (!$('.screen')) $('#app').innerHTML = `<div class="screen"><header><h1>Играем вместе</h1><span id="net"></span><button data-c="qr" id="mini"></button></header><main id="stage"></main><aside id="board"></aside><footer id="ctl"></footer><div id="dlg"></div></div>`;
+    if (!$('.screen')) $('#app').innerHTML = `<div class="screen"><header><h1>Новый год в Хогвартсе</h1><span id="net"></span><button data-c="qr" id="mini"></button></header><main id="stage"></main><aside id="board"></aside><footer id="ctl"></footer><div id="dlg"></div></div>`;
     $('.screen').dataset.st = S.phase + '-' + (S.g?.k || '') + '-' + (S.g?.st || '');
     put($('#net'), up ? '' : 'Связь пропала, переподключаемся…');
     put($('#mini'), S.phase === 'lobby' ? '' : `<span>Войти в игру<b>${S.code}</b></span>${qr(joinUrl())}`);
