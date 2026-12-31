@@ -67,7 +67,7 @@ const Screen = (() => {
       left: until ? Math.max(0, until - Date.now()) : 0, total };
   }
   function change() {
-    bots(); render();
+    bots(); if (S.phase === 'sort' || S.sorted) botIds().filter(id => !P(id).h && !P(id).wait).forEach(id => { P(id).wait = 1; setTimeout(() => { if (P(id)) { P(id).wait = 0; hat(id); } }, (900 + rnd(3500)) / SPEED); }); render();
     if (!pubT) pubT = setTimeout(() => { pubT = 0; net?.send(topic(S.code, 's'), pub()); store.set('screen', { at: Date.now(), S: { ...S, g: null, phase: S.phase === 'play' ? 'lobby' : S.phase } }); }, 100);
   }
   const whisper = (id, m) => net?.send(topic(S.code, 'p/' + id), m);
@@ -76,8 +76,21 @@ const Screen = (() => {
   const teamOf = id => S.teamsN ? P(id).t : -1;
   const members = t => ids().filter(id => P(id).t === t);
   const teamScore = t => { const m = members(t); return Math.round((m.length ? m.reduce((s, id) => s + P(id).s, 0) / m.length : 0) + S.bonus[t]); };
-  const smallest = () => { let b = 0; for (let t = 1; t < S.teamsN; t++) if (members(t).length < members(b).length) b = t; return b; };
-  function setTeams(n) { S.teamsN = n; if (n) shuffle(ids()).forEach((id, i) => P(id).t = i % n); }
+  // h: 0 ждёт шляпу, 1 шляпа думает, 2 факультет назван
+  function setTeams(n) { S.teamsN = n; S.sorted = false; S.said = null; ids().forEach(id => { P(id).t = -1; P(id).h = 0; }); }
+  function house(id) {                            // случайный факультет из тех, где меньше всего людей
+    const n = [...Array(S.teamsN).keys()].map(t => members(t).length), min = Math.min(...n); P(id).t = shuffle(n.map((x, t) => t).filter(t => n[t] === min))[0]; P(id).h = 2;
+  }
+  const houseAll = () => { if (S.teamsN) ids().filter(id => P(id).t < 0).forEach(house); };
+  const hatOpen = () => S.teamsN && (S.phase === 'sort' || (S.sorted && S.phase !== 'play'));
+  function hat(id) {
+    const p = P(id); if (!hatOpen() || p.h) return; p.h = 1; sfx.tick(); change();
+    setTimeout(() => {
+      if (P(id) !== p || p.h !== 1 || !S.teamsN) return; house(id); S.said = id; sfx.good(); announce(TEAMS[p.t].n + '!'); change();
+    }, 2600 / SPEED);
+  }
+  function announce(t) { if (muted || !window.speechSynthesis || SPEED > 1) return; const u = new SpeechSynthesisUtterance(t); u.lang = 'ru-RU'; const v = speechSynthesis.getVoices().find(v => v.lang.startsWith('ru')); if (v) u.voice = v; speechSynthesis.speak(u); }
+  function ceremony() { if (!S.teamsN) S.teamsN = 2; setTeams(S.teamsN); S.sorted = true; S.phase = 'sort'; say('Подойдите к шляпе. Каждый нажимает на неё на своём телефоне.'); change(); }
   const gain = {};                                // очки, набранные в текущей игре
   const give = (id, n) => { if (P(id) && n) { P(id).s += n; gain[id] = (gain[id] || 0) + n; } };
 
@@ -85,7 +98,7 @@ const Screen = (() => {
   function begin(k) {
     if (ids().length < 2) return toast('Нужно хотя бы два игрока. Можно добавить бота');
     if (S.phase === 'play') return;
-    stop(); for (const x in gain) delete gain[x];
+    houseAll(); stop(); for (const x in gain) delete gain[x];
     S.phase = 'play'; S.last = null; dialog = '';
     S.g = { k, st: 'intro', n: 0 };
     if (GAMES[k].out) { S.g.alive = ids(); S.g.out = []; }
@@ -284,7 +297,7 @@ const Screen = (() => {
     if (m.t === 'join') {
       if (!P(id)) {
         if (ids().length >= 60) return;
-        S.players[id] = { s: 0, w: 0, o: 0, q: 0, qa: 0, r: 0, v: 0, c: 0, j: 0, t: S.teamsN ? smallest() : 0 }; S.order.push(id); sfx.good();
+        S.players[id] = { s: 0, w: 0, o: 0, q: 0, qa: 0, r: 0, v: 0, c: 0, j: 0, t: -1, h: 0 }; S.order.push(id); if (S.phase === 'play' && S.teamsN) house(id); sfx.good();
       }
       Object.assign(P(id), { n: String(m.n || 'Гость').trim().slice(0, 14) || 'Гость', a: AVATARS.includes(m.a) ? m.a : AVATARS[0], on: 1 }); return change();
     }
@@ -293,7 +306,7 @@ const Screen = (() => {
     if (m.t === 'bye') { p.on = 0; return change(); }
     p.on = 1;
     if (m.t === 'hello') { if (isTalk(g) && g.st === 'go' && (g.who === id || (g._ban && rivals(g).includes(id)))) tell(id); return change(); }
-    if (m.t === 'team' && S.phase !== 'play' && Number.isInteger(m.x) && m.x >= 0 && m.x < S.teamsN) { p.t = m.x; return change(); }
+    if (m.t === 'hat') return hat(id);
     if (!g) return;
     if (m.t === 'out') return GAMES[g.k].auto ? null : knock(id);
     if (m.t === 'pass') { if (g.st === 'hold' && g.holder === id && !g.paused) { toss(id); change(); } return; }
@@ -332,7 +345,8 @@ const Screen = (() => {
     else if (c === 'lobby') { if (S.phase !== 'play') { S.phase = 'lobby'; change(); } }
     else if (c === 'final') { if (S.phase !== 'play') { stop(); S.phase = 'final'; sfx.win(); change(); } }
     else if (c === 'teams') { if (S.phase !== 'play' && [0, 2, 3, 4].includes(+x)) { setTeams(+x); change(); } }
-    else if (c === 'mix') { if (S.phase !== 'play') { setTeams(S.teamsN); change(); } }
+    else if (c === 'mix') { if (S.phase !== 'play') ceremony(); }
+    else if (c === 'rest') { if (S.phase === 'sort') { houseAll(); change(); } }
     else if (c === 'more') { more = !more; render(); }
     else if (c === 'bot') addBot();
     else if (c === 'nobot') { if (S.phase !== 'play') { const b = botIds(); b.forEach(id => delete S.players[id]); S.order = ids(); change(); } }
@@ -349,7 +363,7 @@ const Screen = (() => {
   const base = () => location.href.split('#')[0].replace(/([?&])speed=[^&]*&?/, '$1').replace(/[?&]$/, '');
   const qrs = {}; const qr = u => { if (!qrs[u]) { const q = qrcode(0, 'M'); q.addData(u); q.make(); qrs[u] = q.createSvgTag({ cellSize: 4, margin: 8, scalable: true }); } return qrs[u]; };
   const joinUrl = () => base() + '#' + S.code, hostUrl = () => joinUrl() + '-' + S.key;
-  const color = id => S.teamsN ? TEAMS[P(id).t].c : '#fff1d6';
+  const color = id => S.teamsN && P(id).t >= 0 ? TEAMS[P(id).t].c : '#fff1d6';
   const chip = (id, cls = '', extra = '') => P(id) ? `<span class="chip ${cls}" style="--c:${color(id)}"><b>${P(id).a}</b><i>${esc(P(id).n)}</i>${extra}</span>` : '';
   const chips = (list, cls) => `<div class="chips">${list.map(id => chip(id, cls)).join('')}</div>`;
   const btn = (c, t, x = '', cls = '') => `<button data-c="${c}" data-x="${x}" class="${cls}">${t}</button>`;
@@ -376,11 +390,18 @@ const Screen = (() => {
   }
   function lobby() {
     const local = /^(file:|https?:\/\/(localhost|127\.))/.test(location.href);
-    const groups = S.teamsN ? `<div class="cols">${[...Array(S.teamsN).keys()].map(t => `<section style="--c:${TEAMS[t].c}"><h3>${TEAMS[t].n}</h3>${chips(members(t))}</section>`).join('')}</div>` : chips(ids());
+    const none = ids().filter(id => P(id).t < 0);
+    const groups = S.teamsN ? (none.length ? `<div class="wait-hat"><h3>${S.sorted ? 'Нажмите на шляпу на телефоне' : 'Ещё без факультета'}</h3>${chips(none)}</div>` : '') + (none.length && !S.sorted ? '<p>Когда все войдут, запустите «Распределяющую шляпу».</p>' : houses()) : chips(ids());
     return `<div class="lobby"><div class="join"><div class="qr">${qr(joinUrl())}</div><p>Наведите камеру телефона</p><strong>${S.code}</strong>${local ? '<p class="warn">Страница открыта с этого компьютера. Чтобы гости вошли, откройте её по адресу в интернете.</p>' : ''}</div>
       <div class="who"><h1>${ids().length ? 'С нами ' + plural(ids().length, 'волшебник', 'волшебника', 'волшебников') : 'Ждём волшебников'}</h1>${groups}</div></div>
       ${ids().some(id => P(id).s) ? table() : ''}`;
   }
+  function sorting() {
+    const wait = ids().filter(id => P(id).t < 0), last = P(S.said) && P(S.said).t >= 0 ? S.said : null, busy = wait.some(id => P(id).h === 1);
+    return `<div class="sorting"><div class="hatbox ${busy ? 'busy' : ''}">${HAT}</div><div><h1>${busy ? 'Хм-м, посмотрим…' : last ? `<span style="color:${color(last)}">${TEAMS[P(last).t].n}!</span>` : 'Нажмите на шляпу'}</h1><p class="said">${busy ? 'Шляпа думает' : last ? P(last).a + ' ' + esc(P(last).n) : 'Она на ваших телефонах. Факультет выберет сама'}</p>
+      ${wait.length ? `<h3>Ждут решения: ${wait.length}</h3>${chips(wait)}${btn('rest', 'Распределить остальных')}` : ids().length ? '<h3>Все распределены. Выбирайте первую игру!</h3>' : '<h3>Сначала пусть гости войдут по QR</h3>'}</div></div>${houses()}`;
+  }
+  const houses = () => `<div class="cols">${[...Array(S.teamsN).keys()].map(t => `<section style="--c:${TEAMS[t].c}"><h3>${TEAMS[t].n}</h3>${chips(members(t))}</section>`).join('')}</div>`;
   function play() {
     const g = S.g, G = GAMES[g.k], head = `<h2 class="gname">${G.i} ${G.n}</h2>`;
     if (g.st === 'intro') return `${head}<p class="huge">${G.how}</p>${bar()}`;
@@ -409,7 +430,7 @@ const Screen = (() => {
   function controls() {
     if (S.phase === 'play') return btn('next', S.g.paused ? 'Продолжить' : 'Дальше', '', 'go') + (S.g.alive && S.g.st !== 'intro' && !S.g.paused ? btn('pause', 'Пауза') : '') + btn('end', 'Закончить игру') + tools();
     return `<div class="games">${Object.entries(GAMES).filter(([, G]) => more || !G.more).map(([k, G]) => btn('start', `<b>${G.i}</b>${G.n}`, k)).join('')}</div>
-      <span class="seg">${[0, 2, 3, 4].map(n => btn('teams', n ? n + ' факультета' : 'Без факультетов', n, S.teamsN === n ? 'on' : '')).join('')}</span>${S.teamsN ? btn('mix', 'Распределяющая шляпа') : ''}${S.phase !== 'lobby' ? btn('lobby', 'Показать QR') : ''}${ids().some(id => P(id).s) ? btn('final', 'Подвести итоги') : ''}${S.phase === 'final' ? btn('zero', 'Обнулить очки') : ''}` + btn('more', more ? 'Скрыть старые игры' : 'Ещё игры') + (botIds().length < BOTS.length ? btn('bot', 'Добавить бота') : '') + (botIds().length ? btn('nobot', 'Убрать ботов') : '') + tools();
+      <span class="seg">${[0, 2, 3, 4].map(n => btn('teams', n ? n + ' факультета' : 'Без факультетов', n, S.teamsN === n ? 'on' : '')).join('')}</span>${ids().length && S.teamsN ? btn('mix', S.sorted ? 'Распределить заново' : 'Распределяющая шляпа', '', S.sorted ? '' : 'go') : ''}${S.phase !== 'lobby' ? btn('lobby', 'Показать QR') : ''}${ids().some(id => P(id).s) ? btn('final', 'Подвести итоги') : ''}${S.phase === 'final' ? btn('zero', 'Обнулить очки') : ''}` + btn('more', more ? 'Скрыть старые игры' : 'Ещё игры') + (botIds().length < BOTS.length ? btn('bot', 'Добавить бота') : '') + (botIds().length ? btn('nobot', 'Убрать ботов') : '') + tools();
   }
   const tools = () => btn('live', S.live ? 'Задания читает ведущий' : 'Задания читает приложение') + btn('mute', muted ? 'Включить звук' : 'Выключить звук') + btn('host', 'Пульт на телефон') + btn('full', 'Во весь экран');
 
@@ -418,7 +439,7 @@ const Screen = (() => {
     $('.screen').dataset.st = S.phase + '-' + (S.g?.k || '') + '-' + (S.g?.st || '');
     put($('#net'), up ? '' : 'Связь пропала, переподключаемся…');
     put($('#mini'), S.phase === 'lobby' ? '' : `<span>Войти в игру<b>${S.code}</b></span>${qr(joinUrl())}`);
-    put($('#stage'), S.phase === 'play' ? play() : S.phase === 'result' ? result() : S.phase === 'final' ? final() : lobby());
+    put($('#stage'), S.phase === 'play' ? play() : S.phase === 'result' ? result() : S.phase === 'final' ? final() : S.phase === 'sort' ? sorting() : lobby());
     put($('#board'), board()); put($('#ctl'), controls());
     put($('#dlg'), dialog ? `<div class="dlg" data-c="${dialog}"><div><h2>${dialog === 'host' ? 'Пульт ведущего' : 'Вход для гостей'}</h2><div class="qr">${qr(dialog === 'host' ? hostUrl() : joinUrl())}</div><p>${dialog === 'host' ? 'Отсканируйте телефоном ведущего. Гостям этот код не показывайте: с него управляют игрой.' : 'Код комнаты ' + S.code}</p><button data-c="${dialog}">Закрыть</button></div></div>` : '');
     tick();
@@ -443,6 +464,6 @@ const Screen = (() => {
       S = { code: b + String(rnd(1e5)).padStart(5, '0'), key: uid(), teamsN: 2, players: {}, order: [], bonus: [0, 0, 0, 0], phase: 'lobby', g: null, last: null, live: false, used: {} };
       connect();
     },
-    resume(s) { audio(); S = s; ids().forEach(id => P(id).on = P(id).bot ? 1 : 0); connect(); },
+    resume(s) { audio(); S = s; ids().forEach(id => { P(id).on = P(id).bot ? 1 : 0; P(id).h = P(id).h === 1 || P(id).t < 0 ? 0 : P(id).h ?? 2; P(id).wait = 0; }); connect(); },
   };
 })();

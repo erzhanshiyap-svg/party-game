@@ -1,6 +1,6 @@
 // Телефон гостя и пульт ведущего.
 const Phone = (() => {
-  let code, net, S, up = false, deadline = 0, mine = {}, word = {}, me = store.get('me') || { id: uid(), n: '', a: AVATARS[rnd(AVATARS.length)] }, joined = false, taps = 0, goAt = 0, key = '', lastOut = 0, helloAt = 0, stir = 0, stun = 0, flyT;
+  let code, net, S, up = false, deadline = 0, mine = {}, word = {}, me = store.get('me') || { id: uid(), n: '', a: AVATARS[rnd(AVATARS.length)] }, joined = false, taps = 0, goAt = 0, key = '', lastOut = 0, helloAt = 0, stir = 0, thought = 0, stun = 0, flyT;
   const $ = q => document.querySelector(q);
   const send = (t, x = {}, qos) => net.send(topic(code, 'a'), { t, id: me.id, ...x }, qos);
   const G = () => S.g, P = () => S.players[me.id];
@@ -22,6 +22,7 @@ const Phone = (() => {
     const g = m.g, o = was?.g;
     if (g && (!o || o.k !== g.k || o.n !== g.n)) { mine = {}; taps = 0; word = {}; }
     if (g?.k === 'react' && g.st === 'go' && o?.st !== 'go') goAt = 0;
+    if (was && P()?.t >= 0 && was.players[me.id]?.t < 0) { delete mine.hat; navigator.vibrate?.([60, 60, 200]); }
     if (g && g.st !== o?.st && ['cmd', 'still', 'ask', 'go', 'write', 'vote', 'pick', 'boom'].includes(g.st)) navigator.vibrate?.(60);
     // Если вход потерялся по дороге, повторяем.
     if (!key && joined && !P()) send('join', { n: me.n, a: me.a });
@@ -38,7 +39,7 @@ const Phone = (() => {
     f.querySelectorAll('button').forEach(b => { b.style.left = 4 + rnd(72) + '%'; b.style.top = 4 + rnd(78) + '%'; }); flyT = setTimeout(fly, 850);
   }
   const btn = (a, t, x = '', cls = '') => `<button data-a="${a}" data-x="${esc(x)}" class="${cls}">${t}</button>`;
-  const color = p => S.teamsN ? TEAMS[p.t].c : '#fff1d6';
+  const color = p => S.teamsN && p.t >= 0 ? TEAMS[p.t].c : '#fff1d6';
   const score = t => { const m = S.order.filter(i => S.players[i].t === t); return Math.round((m.length ? m.reduce((s, i) => s + S.players[i].s, 0) / m.length : 0) + S.bonus[t]); };
 
   const bans = () => word.ban ? `<div class="bans"><span>Нельзя говорить:</span>${word.ban.map(b => `<b>${esc(b)}</b>`).join('')}</div>` : '';
@@ -86,7 +87,11 @@ const Phone = (() => {
     const rank = [...S.order].sort((a, b) => S.players[b].s - S.players[a].s).indexOf(me.id) + 1;
     const got = S.last?.gain.find(x => x[0] === me.id)?.[1];
     const top = S.phase === 'result' ? `<p class="lead">${S.last.win.includes(me.id) ? 'Вы победили!' : 'Игра окончена'}</p><p>Вы получили очков: ${got || 0}</p>` : S.phase === 'final' ? `<p class="lead">Ваше место: ${rank}</p><p>Спасибо за игру!</p>` : '<p class="lead">Вы зачислены!</p><p>Ведущий скоро начнёт.</p>';
-    const pickT = S.teamsN && S.phase !== 'final' ? `<h2>Ваш факультет</h2><div class="pick">${TEAMS.slice(0, S.teamsN).map((t, i) => btn('team', `${t.n}<small>${S.order.filter(x => S.players[x].t === i).length}</small>`, i, p.t === i ? 'on' : '').replace('<button', `<button style="--c:${t.c}"`)).join('')}</div>` : '';
+    if (S.teamsN && p.t < 0) {
+      if (S.phase !== 'sort' && !S.sorted) return `<p class="lead">Вы в замке!</p><p>Когда соберутся все, на экране появится шляпа. Нажмите на неё, и она выберет ваш факультет.</p>`;
+      return p.h === 1 || mine.hat ? `<div class="hatbox busy">${HAT}</div><p class="lead c">${THINK[thought]}</p>` : `<button class="hatbox" data-a="hat" aria-label="Нажать на шляпу">${HAT}</button><p class="lead c">Нажмите на шляпу</p>`;
+    }
+    const pickT = S.teamsN && S.phase !== 'final' ? `<div class="house" style="--c:${TEAMS[p.t].c}"><small>Ваш факультет</small><b>${TEAMS[p.t].n}</b><span>${TEAMS[p.t].d}</span></div>` : '';
     return top + pickT + `<dl><div><dt>Очки</dt><dd>${p.s}</dd></div><div><dt>Место</dt><dd>${rank}</dd></div><div><dt>Победы</dt><dd>${p.w}</dd></div><div><dt>Вылеты</dt><dd>${p.o}</dd></div></dl>`;
   }
   function draw() { if (key) return drawHost(); if (!joined || !$('#pm')) return; const p = S && P();
@@ -97,7 +102,7 @@ const Phone = (() => {
     const g = S?.g;
     if (a === 'out') { mine.out = 1; lastOut = Date.now(); send('out'); navigator.vibrate?.(200); }
     if (a === 'undo' && Date.now() - lastOut > 700) { delete mine.out; send('undo'); }
-    if (a === 'team') send('team', { x: +x });
+    if (a === 'hat' && !mine.hat) { mine.hat = 1; thought = rnd(THINK.length); navigator.vibrate?.(40); send('hat'); draw(); setTimeout(() => { delete mine.hat; draw(); }, 5000); }
     if (a === 'ans' && !('ans' in mine)) { mine.ans = +x; send('ans', { n: g.n, x: +x }); draw(); }
     if (a === 'vote' && !('ans' in mine)) { mine.ans = x; send('ans', { n: g.n, x }); draw(); }
     if (a === 'react' && !('react' in mine)) { mine.react = g.st === 'go' && goAt ? performance.now() - goAt : g.st === 'go' ? 80 : null; send('react', { n: g.n, x: mine.react }); draw(); }
@@ -124,7 +129,7 @@ const Phone = (() => {
       h += b('next', g.paused ? 'Продолжить' : 'Дальше', '', 'big') + `<div class="row">${g.alive && g.st !== 'intro' && !g.paused ? b('pause', 'Пауза') : ''}${b('end', 'Закончить игру')}</div>`;
       if (g.alive) h += `<h2>В игре ${g.alive.length}</h2><ul>${g.alive.filter(i => S.players[i]).map(i => `<li>${person(i, b('flip', 'Вылетел', i))}</li>`).join('')}</ul>${g.out.length ? `<h2>Вылетели</h2><ul>${g.out.filter(o => S.players[o.id]).map(o => `<li>${person(o.id, b('flip', 'Вернуть', o.id))}</li>`).join('')}</ul>` : ''}`;
     } else h = `<p class="lead">Выберите игру</p><div class="people">${Object.entries(GAMES).sort((a, b) => !!a[1].more - !!b[1].more).map(([k, x]) => b('start', `<b>${x.i}</b>${x.n}`, k)).join('')}</div>
-      <h2>Факультеты</h2><div class="row">${[0, 2, 3, 4].map(n => b('teams', n || 'Нет', n, S.teamsN === n ? 'on' : '')).join('')}${S.teamsN ? b('mix', 'Распределяющая шляпа') : ''}</div>
+      <h2>Факультеты</h2><div class="row">${[0, 2, 3, 4].map(n => b('teams', n || 'Нет', n, S.teamsN === n ? 'on' : '')).join('')}${S.teamsN ? b('mix', S.sorted ? 'Распределить заново' : 'Распределяющая шляпа') : ''}</div>
       <div class="row">${b('lobby', 'Показать QR')}${b('final', 'Подвести итоги')}</div>
       <div class="row">${b('bot', 'Добавить бота')}${S.order.some(i => S.players[i].bot) ? b('nobot', 'Убрать ботов') : ''}</div>
       <h2>Игроки: ${S.order.length}</h2><ul>${S.order.map(i => `<li>${person(i, b('kick', 'Убрать', i))}</li>`).join('')}</ul>`;
